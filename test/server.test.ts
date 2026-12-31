@@ -530,6 +530,18 @@ describe('files, public links, import and export', () => {
       `[Handbook](${to}#holidays)`, `[time off](${to}#time-off-paid)`, `[Handbook](${to})`, `[Handbook](${to}#größere-pausen)`, `[Handbook](${to})`, '[[Missing#Part]]',
     ]);
   });
+  it('does not change examples inside code during an import', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Examples' })).data.id;
+    const code = ['```md', '[[Guide]] [more](Guide.md) ![[plan.png]] ![](plan.png)', '```', '', '~~~', '[[Guide]]', '~~~', '', 'Write `[[Guide]]` or ``[a `b`](Guide.md)`` for'];
+    const zip = zipSync({ 'Guide.md': strToU8('Text'), 'Links.md': strToU8([...code, '[[Guide]], [`more`](Guide.md) and ![](plan.png).', '', '```', '[[Guide]]'].join('\n')), 'plan.png': strToU8('png'), 'unused.png': strToU8('png') });
+    await w.owner.raw(`/api/spaces/${space}/import`, { method: 'POST', body: zip as Uint8Array<ArrayBuffer> });
+    const tree = (await w.owner.get(`/spaces/${space}/tree`)).data;
+    const at = (t: string) => tree.find((n: any) => n.title === t).id;
+    const { body, files } = (await w.owner.get(`/pages/${at('Links')}`)).data;
+    const to = `/p/${at('Guide')}`;
+    assert.deepEqual(files.map((f: any) => f.name), ['plan.png']);
+    assert.deepEqual(body.trimEnd().split('\n'), [...code, `[Guide](${to}), [\`more\`](${to}) and ![](/files/${files[0].id}/plan.png).`, '', '```', '[[Guide]]']);
+  });
   it('makes a backup that opens as a complete wiki', async () => {
     const p = await w.page(w.owner, { body: 'keep me' });
     const f = await (await upload(p, 'keep.txt', 'file text')).json();

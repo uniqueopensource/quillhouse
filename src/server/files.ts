@@ -7,7 +7,7 @@ import { type Entry, ZipReader } from './zip.ts';
 import { type Access, type Actor, Fail, log } from './core.ts';
 import { type Db, newId } from './db.ts';
 import type { Pages } from './pages.ts';
-import { headingId } from '../shared/text.ts';
+import { headingId, outsideCode } from '../shared/text.ts';
 
 const TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
@@ -303,7 +303,7 @@ export async function importZip(db: Db, pages: Pages, files: Files, actor: Actor
         if (!added.has(key)) { const f = files.put(doc.id, key.split('/').pop()!, bytes(key), actor.user.id); written.push(f.id); added.set(key, f.url); result.files++; }
         return added.get(key)!;
       };
-      const body = open(doc.path, doc)
+      const body = outsideCode(open(doc.path, doc), (text) => text
         .replace(/!\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]/g, (m, t) => { const url = attach(t.trim()); return url ? `![${t.trim().split('/').pop()}](${url})` : m; })
         .replace(/\[\[([^\]|#\n]+)(#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g, (m, t, h, label) => {
           const to = byTitle.get(t.trim().split('/').pop()!.toLowerCase());
@@ -323,7 +323,7 @@ export async function importZip(db: Db, pages: Pages, files: Files, actor: Actor
           }
           const url = attach(path);
           return url ? `](${url}${extra})` : m;
-        });
+        }));
       into.fill(doc.id, doc.title, body);
     };
     for (let i = 0; i < list.length;) {

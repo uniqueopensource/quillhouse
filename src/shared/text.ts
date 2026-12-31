@@ -13,11 +13,20 @@ export function smallestEdit(from: string, to: string): { at: number; remove: nu
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
 const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
 
+const CODE_BLOCK = /^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[`~]*[ \t]*$|(?![\s\S]))/gm;
+const CODE_WORD = /(`+)(?!`)[^\n]*?[^`]\1(?!`)/g;
 /** Replaces fenced and inline code with spaces, so links inside code are not treated as links. */
 function withoutCode(md: string): string {
-  return md
-    .replace(/^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\2[`~]*[ \t]*$|(?![\s\S]))/gm, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/(`+)(?!`)[^\n]*?[^`]\1(?!`)/g, (m) => ' '.repeat(m.length));
+  return md.replace(CODE_BLOCK, (m) => m.replace(/[^\n]/g, ' ')).replace(CODE_WORD, (m) => ' '.repeat(m.length));
+}
+/** Changes a text, but leaves fenced and inline code in it as it is. */
+export function outsideCode(md: string, change: (text: string) => string): string {
+  const around = (text: string, code: RegExp, rest: (text: string) => string) => {
+    let out = '', from = 0;
+    for (const m of text.matchAll(code)) { out += rest(text.slice(from, m.index)) + m[0]; from = m.index + m[0].length; }
+    return out + rest(text.slice(from));
+  };
+  return around(md, CODE_BLOCK, (text) => around(text, CODE_WORD, change));
 }
 
 export interface PageLink { id?: string; title?: string }
