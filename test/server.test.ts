@@ -526,6 +526,25 @@ describe('files, public links, import and export', () => {
     const copy = await w.page(w.owner, { title: 'Meeting (copy)', from: template });
     assert.equal((await w.owner.get(`/pages/${copy}`)).data.body, body, 'a plain copy is not filled in');
   });
+  it('escapes parentheses in attachment links but keeps the file names', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Files in Markdown' })).data.id;
+    const p = await w.page(w.owner, { space, title: 'Plans' });
+    const image = await (await upload(p, 'plan (1.png', 'image')).json();
+    const file = await (await upload(p, 'plan)2.txt', 'text')).json();
+    assert.equal(image.name, 'plan (1.png');
+    assert.equal(file.name, 'plan)2.txt');
+    assert.equal(image.url, `/files/${image.id}/plan%20%281.png`);
+    assert.equal(file.url, `/files/${file.id}/plan%292.txt`);
+    assert.equal(await (await w.owner.raw(image.url)).text(), 'image');
+    assert.equal(await (await w.owner.raw(file.url)).text(), 'text');
+    assert.equal(await (await w.owner.raw(`/files/${image.id}/plan%20(1.png`)).text(), 'image');
+    const body = `![${image.name}](${image.url}) [${file.name}](${file.url})`;
+    await w.owner.put(`/pages/${p}/body`, { body });
+    const out = unzipSync(new Uint8Array(await (await w.owner.raw(`/api/spaces/${space}/export`)).arrayBuffer()));
+    const text = new TextDecoder().decode(out['Plans.md']);
+    assert.ok(text.includes(`![plan (1.png](files/${image.id}-plan%20%281.png)`));
+    assert.ok(text.includes(`[plan)2.txt](files/${file.id}-plan%292.txt)`));
+  });
   it('gives a copied page its own pictures and files', async () => {
     const reader = await w.invite('Rita Reader');
     const secret = (await w.owner.post('/spaces', { name: 'Secret', private: true })).data.id;

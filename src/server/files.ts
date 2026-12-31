@@ -15,6 +15,9 @@ const TYPES: Record<string, string> = {
 };
 const cleanName = (n: string) => n.normalize('NFC').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '-').replace(/\.{2,}/g, '.').replace(/^[-.\s]+|[.\s]+$/g, '').slice(0, 120) || 'file';
 
+// Markdown uses parentheses to delimit the URL, even though encodeURIComponent leaves them alone.
+const fileSegment = (name: string) => encodeURIComponent(name).replaceAll('(', '%28').replaceAll(')', '%29');
+
 /** Uploaded files. Kept on disk by id, so a file name from a visitor never becomes a path. */
 export class Files {
   constructor(private db: Db, private access: Access) {}
@@ -59,7 +62,7 @@ export class Files {
   private note(id: string, pageId: string, name: string, size: number, userId: string) {
     const safe = cleanName(name);
     this.db.run('INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)', id, pageId, safe, TYPES[safe.split('.').pop()!.toLowerCase()] ?? 'application/octet-stream', size, userId, Date.now());
-    return { id, name: safe, url: `/files/${id}/${encodeURIComponent(safe)}` };
+    return { id, name: safe, url: `/files/${id}/${fileSegment(safe)}` };
   }
   info(id: string) { return this.db.get<{ id: string; page_id: string; name: string; type: string; size: number }>('SELECT id, page_id, name, type, size FROM files WHERE id = ?', id); }
   open(id: string) { return createReadStream(this.path(id)); }
@@ -132,7 +135,7 @@ export async function* exportSpace(db: Db, files: Files, spaceId: string, can?: 
         if (!f || !files.exists(id)) return m;
         const at = `files/${id}-${cleanName(decodeSafe(name))}`;
         if (!done.has(id)) { done.add(id); found.push({ path: at, id, size: f.size }); }
-        return `${up}${at.split('/').map(encodeURIComponent).join('/')}`;
+        return `${up}${at.split('/').map(fileSegment).join('/')}`;
       });
     const tags = db.all<{ tag: string }>('SELECT tag FROM tags WHERE page_id = ?', p.id).map((t) => t.tag);
     const head = [`title: ${JSON.stringify(p.title)}`, ...(p.icon ? [`icon: ${JSON.stringify(p.icon)}`] : []), ...(tags.length ? [`tags: ${JSON.stringify(tags)}`] : []), `updated: ${new Date(p.updated_at).toISOString()}`];
