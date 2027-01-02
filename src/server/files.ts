@@ -136,7 +136,7 @@ export async function* exportSpace(db: Db, files: Files, spaceId: string, can?: 
     const up = '../'.repeat(path.split('/').length - 1);
     const found: { path: string; id: string; size: number }[] = [];
     const body = row.body
-      .replace(/\]\(<?\/p\/([a-z0-9]+)[^)\s>]*>?/g, (m, id) => (where.has(id) ? `](${up}${where.get(id)!.split('/').map(encodeURIComponent).join('/')}` : m))
+      .replace(/\]\(<?\/p\/([a-z0-9]+)[^#)\s>]*(#[^)\s>]*)?>?/g, (m, id, hash) => (where.has(id) ? `](${up}${where.get(id)!.split('/').map(encodeURIComponent).join('/')}${hash ?? ''}` : m))
       .replace(/\/files\/([a-z0-9]+)\/([^)\s"'>]+)/g, (m, id, name) => {
         const f = files.info(id);
         if (!f || !files.exists(id)) return m;

@@ -811,6 +811,23 @@ describe('files, public links, import and export', () => {
     const home2 = (await w.owner.get(`/pages/${second.find((n: any) => n.title === 'Home').id}`)).data.body;
     assert.match(home2, new RegExp(`\\(/p/${second.find((n: any) => n.title === 'Setup Guide').id}\\).*!\\[pic\\]\\(/files/`));
   });
+  it('keeps links to headings when exporting a space and bringing it back', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Policies' })).data.id;
+    const book = await w.page(w.owner, { space, title: 'Handbook', body: '## Time off' });
+    await w.page(w.owner, { space, title: 'Start', body: `[rules](/p/${book}#time-off) [all](/p/${book})` });
+    const archive = await (await w.owner.raw(`/api/spaces/${space}/export`)).arrayBuffer();
+    const out = unzipSync(new Uint8Array(archive));
+    assert.ok(new TextDecoder().decode(out['Start.md']).includes('[rules](Handbook.md#time-off) [all](Handbook.md)'));
+
+    const again = (await w.owner.post('/spaces', { name: 'Restored policies' })).data.id;
+    await w.owner.raw(`/api/spaces/${again}/import`, { method: 'POST', body: archive });
+    const tree = (await w.owner.get(`/spaces/${again}/tree`)).data;
+    const page = async (title: string) => (await w.owner.get(`/pages/${tree.find((n: any) => n.title === title).id}`)).data;
+    const target = await page('Handbook');
+    const heading = headingId(target.body.trim().slice(3));
+    assert.equal(heading, 'time-off');
+    assert.ok((await page('Start')).body.includes(`[rules](/p/${target.id}#${heading}) [all](/p/${target.id})`));
+  });
   it('reads tags on one line and in a list', async () => {
     const space = (await w.owner.post('/spaces', { name: 'Tags' })).data.id;
     const notes: Record<string, [string, string[]]> = {
