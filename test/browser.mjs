@@ -48,6 +48,60 @@ try {
     await olga.getByRole('heading', { name: /Everything Northwind/ }).waitFor();
     await olga.getByRole('link', { name: 'Writing a page' }).first().waitFor();
   });
+  await step('resizes the desktop sidebar without changing the phone drawer', async () => {
+    const side = olga.getByRole('navigation', { name: 'Pages', exact: true });
+    const edge = olga.getByRole('separator', { name: 'Sidebar width' });
+    const width = async () => Math.round((await side.boundingBox()).width);
+    await edge.waitFor({ timeout: 3000 });
+    assert.equal(await width(), 274);
+    const box = await edge.boundingBox();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await olga.mouse.move(x, y);
+    await olga.mouse.down();
+    await olga.mouse.move(x + 80, y + 20, { steps: 4 });
+    await olga.mouse.up();
+    await wait(async () => await width() === 354, 'the edge follows the pointer');
+    await edge.press('ArrowLeft');
+    const smaller = await width();
+    assert.ok(smaller < 354);
+    await edge.press('ArrowRight');
+    assert.equal(await width(), 354);
+    assert.equal(await edge.getAttribute('aria-valuenow'), '354');
+    await olga.reload();
+    await edge.waitFor();
+    assert.equal(await width(), 354, 'remembered after reload');
+
+    const phone = await person({ viewport: { width: 360, height: 640 }, storageState: await olga.context().storageState(), isMobile: true, hasTouch: true });
+    try {
+      await phone.goto(base);
+      await phone.getByRole('button', { name: 'Open menu' }).tap();
+      await phone.locator('.side.showing').waitFor();
+      assert.equal(await phone.getByRole('separator', { name: 'Sidebar width' }).count(), 0);
+      assert.ok(Math.abs((await phone.locator('.side').boundingBox()).width - 360 * 0.86) < 1);
+      await phone.getByRole('button', { name: 'Close menu' }).tap();
+      await phone.locator('.side.showing').waitFor({ state: 'hidden' });
+    } finally { await phone.context().close(); }
+
+    await edge.dblclick();
+    assert.equal(await width(), 274, 'double-click restores the default');
+    await olga.reload();
+    await edge.waitFor();
+    assert.equal(await width(), 274, 'reset is remembered too');
+
+    await edge.press('Home');
+    await edge.press('ArrowLeft');
+    assert.equal(await width(), Number(await edge.getAttribute('aria-valuemin')));
+    await edge.press('End');
+    await edge.press('ArrowRight');
+    const widest = Number(await edge.getAttribute('aria-valuemax'));
+    assert.equal(await width(), widest);
+    await olga.setViewportSize({ width: 800, height: 860 });
+    await wait(async () => await width() <= 400, 'leave room for the page');
+    await olga.setViewportSize({ width: 1380, height: 860 });
+    await wait(async () => await width() === widest, 'restore the chosen width');
+    await edge.press('Enter');
+    assert.equal(await width(), 274, 'keyboard reset');
+  });
   await step('searches and previews templates before creating a page', async () => {
     const phone = await person({ viewport: { width: 360, height: 640 }, storageState: await olga.context().storageState(), hasTouch: true, isMobile: true });
     const created = [];
