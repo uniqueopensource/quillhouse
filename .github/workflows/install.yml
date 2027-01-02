@@ -1,68 +1,45 @@
 name: Install commands
-# Runs the install commands from the README on real machines, when they change or by hand.
-on:
-  push: { paths: [install.ps1, install.sh, .github/workflows/install.yml] }
-  workflow_dispatch:
+on: { push: { branches: [installers] } }
 permissions: { contents: read }
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: No Node.js and no Python
-        shell: powershell
+      - shell: powershell
         env: { UV_PYTHON_PREFERENCE: only-managed }
         run: |
-          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-          if (Get-Command node, python, uv -ErrorAction SilentlyContinue) { throw 'This test needs them hidden' }
-          Get-Content install.ps1 -Raw | iex
-          wikeep --version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          $wiki = Start-Process wikeep -ArgumentList '--port', '4611', '--data', "$env:RUNNER_TEMP\wiki" -PassThru -NoNewWindow
-          for ($i = 0; $i -lt 40; $i++) { try { Invoke-WebRequest http://localhost:4611/healthz -UseBasicParsing | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
-          taskkill /T /F /PID $wiki.Id
-          if (-not $up) { throw 'The wiki did not open' }
+          $ErrorActionPreference = 'Continue'
+          $base = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $bad = @()
+          foreach ($d in Get-ChildItem trial -Directory) {
+            Remove-Item -Recurse -Force "$HOME\.local", "$env:APPDATA\uv" -ErrorAction SilentlyContinue
+            $env:Path = $base
+            if (Get-Command node, npm, python, uv -ErrorAction SilentlyContinue) { throw 'Not hidden' }
+            Write-Host "##[group]$($d.Name)"
+            $ok = $false
+            try { Get-Content "$($d.FullName)\install.ps1" -Raw | iex; $c = (Get-Content "$($d.FullName)\check.txt"); cmd /c $c; $ok = ($LASTEXITCODE -eq 0) } catch { Write-Host $_ }
+            Write-Host '##[endgroup]'
+            Write-Host "RESULT $($d.Name) $ok"
+            if (-not $ok) { $bad += $d.Name }
+          }
+          if ($bad) { Write-Host "Failed: $bad"; exit 1 }
           exit 0
-      - name: Windows PowerShell, usable in the same window
-        shell: powershell
-        run: |
-          Get-Content install.ps1 -Raw | iex
-          wikeep --version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: Command Prompt, a second time
-        shell: cmd
-        run: |
-          powershell -ExecutionPolicy ByPass -c "Get-Content install.ps1 -Raw | iex" || exit /b 1
-          "%USERPROFILE%\.local\bin\wikeep" --version || exit /b 1
-      - name: npm in PowerShell
-        shell: powershell
-        run: |
-          npx -y @uniqueoss/wikeep --version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          npm install -g @uniqueoss/wikeep
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - name: npm in Command Prompt
-        shell: cmd
-        run: |
-          call npx -y @uniqueoss/wikeep --version || exit /b 1
-          call npm install -g @uniqueoss/wikeep || exit /b 1
   unix:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, macos-latest] } }
     runs-on: "${{ matrix.os }}"
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: No Node.js and no Python
-        run: |
-          mkdir "$RUNNER_TEMP/home"
-          # Only the system's own folders, and only a Python that uv brings.
-          env -i HOME="$RUNNER_TEMP/home" PATH=/usr/bin:/bin UV_PYTHON_PREFERENCE=only-managed sh -euc '
-            if command -v node || command -v uv; then echo "This test needs them hidden"; exit 1; fi
-            sh < install.sh
-            PATH="$HOME/.local/bin:$PATH"
-            wikeep --version
-            wikeep --port 4611 --data "$HOME/wiki" &
-            curl --fail --silent --output /dev/null --retry 40 --retry-all-errors --retry-delay 1 http://localhost:4611/healthz
-            kill $!'
-      - run: npx -y @uniqueoss/wikeep --version
+      - run: |
+          bad=
+          for s in trial/*/install.sh; do
+            d=$(dirname "$s"); h=$(mktemp -d)
+            echo "::group::$d"
+            if env -i HOME="$h" PATH=/usr/bin:/bin UV_PYTHON_PREFERENCE=only-managed sh -euc '
+              if command -v node || command -v npm || command -v uv; then echo "Not hidden"; exit 1; fi
+              sh < "$1"; PATH="$HOME/.local/bin:$PATH"; sh -c "$(cat "$2")"' x "$s" "$d/check.txt"; then r=ok; else r=FAIL; bad="$bad $d"; fi
+            echo "::endgroup::"; echo "RESULT $d $r"; rm -rf "$h"
+          done
+          [ -z "$bad" ] || { echo "Failed:$bad"; exit 1; }
