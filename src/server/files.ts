@@ -329,7 +329,7 @@ export async function importZip(db: Db, pages: Pages, files: Files, actor: Actor
           if (/\.(md|markdown)$/i.test(path)) {
             const key = norm(dir + path);
             const to = byPath.get(key);
-            return to ? `](/p/${to.id}${hash ? `#${hash}` : ''})` : m;
+            return to ? `](/p/${to.id}${hash ? `#${headingId(hash) || 'section'}` : ''})` : m;
           }
           const url = attach(path);
           return url ? `](${url}${extra})` : m;

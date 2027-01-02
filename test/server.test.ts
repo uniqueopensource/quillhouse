@@ -836,6 +836,18 @@ describe('files, public links, import and export', () => {
     for (const body of ['not a zip', zipSync({ 'a.txt': strToU8('x') }) as Uint8Array<ArrayBuffer>]) assert.equal((await w.owner.raw(`/api/spaces/${w.team}/import`, { method: 'POST', body })).status, 400);
     assert.equal(w.db.get<any>('SELECT count(*) c FROM pages').c, n);
   });
+  it('uses the heading address for encoded and plain fragments in Markdown imports', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Markdown headings' })).data.id;
+    const links = ['[more](Guide.md#Some%20Heading)', '[same](Guide.md#some-heading)', '[page](Guide.md)', '[elsewhere](Missing.md#Some%20Heading)'];
+    const zip = zipSync({ 'Guide.md': strToU8('## Some Heading'), 'Links.md': strToU8(links.join('\n')) });
+    await w.owner.raw(`/api/spaces/${space}/import`, { method: 'POST', body: zip as Uint8Array<ArrayBuffer> });
+    const tree = (await w.owner.get(`/spaces/${space}/tree`)).data;
+    const at = (title: string) => tree.find((n: any) => n.title === title).id;
+    const to = `/p/${at('Guide')}`;
+    assert.deepEqual((await w.owner.get(`/pages/${at('Links')}`)).data.body.trim().split('\n'), [
+      `[more](${to}#some-heading)`, `[same](${to}#some-heading)`, `[page](${to})`, '[elsewhere](Missing.md#Some%20Heading)',
+    ]);
+  });
   it('keeps the heading in an imported [[link]]', async () => {
     const space = (await w.owner.post('/spaces', { name: 'Headings' })).data.id;
     const links = ['[[Handbook#Holidays]]', '[[Handbook#Time off (paid)|time off]]', '[[Handbook]]', '[[Handbook#Leave#Größere Pausen]]', '[[Handbook#^a1b2c3]]', '[[Missing#Part]]'];
