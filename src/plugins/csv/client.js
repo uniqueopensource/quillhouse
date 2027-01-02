@@ -27,7 +27,29 @@ function number(s, columnMark) {
   const digits = mark === ',' && commaForm.test(value) ? value.replaceAll('.', '').replace(',', '.') : value.replaceAll(',', '');
   return digits && Number.isFinite(Number(digits)) ? Number(digits) : null;
 }
-function draw(el, text) {
+function addFilter(el, entries, t) {
+  const controls = document.createElement('div');
+  controls.className = 'csv-filter no-print';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = t('Filter rows');
+  search.setAttribute('aria-label', search.placeholder);
+  const status = document.createElement('output');
+  status.textContent = t('Matching rows: {0}', entries.size);
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const [row, tr] of entries) {
+      const match = !query || row.some((cell, i) => i < tr.cells.length && cell.toLowerCase().includes(query));
+      tr.classList.toggle('csv-filtered', !match);
+      if (match) matches++;
+    }
+    status.textContent = t('Matching rows: {0}', matches);
+  };
+  controls.append(search, status);
+  el.append(controls);
+}
+function draw(el, text, t) {
   const [head, ...rows] = parse(text);
   if (!head) throw new Error('Paste some rows separated by commas.');
   const columnMarks = head.map((_, i) => {
@@ -38,7 +60,19 @@ function draw(el, text) {
   box.className = 'table';
   const table = document.createElement('table');
   const body = document.createElement('tbody');
-  const fill = (list) => body.replaceChildren(...list.map((r) => { const tr = document.createElement('tr'); head.forEach((_, i) => { const td = document.createElement('td'); td.textContent = r[i] ?? ''; if (number(r[i] ?? '', columnMarks[i]) !== null) td.className = 'right'; tr.append(td); }); return tr; }));
+  const entries = new Map();
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    head.forEach((_, i) => {
+      const td = document.createElement('td');
+      td.textContent = row[i] ?? '';
+      if (number(td.textContent, columnMarks[i]) !== null) td.className = 'right';
+      tr.append(td);
+    });
+    entries.set(row, tr);
+  }
+  if (rows.length >= 10) addFilter(el, entries, t);
+  const fill = (list) => body.replaceChildren(...list.map((row) => entries.get(row)));
   const top = document.createElement('tr');
   let by = -1;
   let up = true;
@@ -65,4 +99,7 @@ function draw(el, text) {
   box.append(table);
   el.append(box);
 }
-export default (wikeep) => wikeep.block('csv', { title: 'CSV table', detail: 'Sorts when you click', sample: 'Name,Price\nPen,2.50\nNotebook,4.00', draw });
+export default (wikeep) => wikeep.block('csv', {
+  title: 'CSV table', detail: 'Sorts when you click', sample: 'Name,Price\nPen,2.50\nNotebook,4.00',
+  draw: (el, text) => draw(el, text, wikeep.t),
+});

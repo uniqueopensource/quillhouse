@@ -12,7 +12,8 @@ export const SAME = new Set(['AI', 'CSS', 'Claude Code', 'Client ID', 'Discord',
 
 /** Every sentence in the app that a person can see, and the errors the server sends. */
 export function sentences() {
-  const app = read('src/client');
+  const plugins = readdirSync('src/plugins').map((id) => readFileSync(join('src/plugins', id, 'client.js'), 'utf8'));
+  const app = [read('src/client'), ...plugins].join('\n');
   const out = new Set();
   const add = (text, re) => { for (const m of text.matchAll(re)) for (const s of m.slice(1)) if (s) out.add(plain(s)); };
   add(app, new RegExp(String.raw`(?<![\w.])(?:t|tx|msg)\(${S}`, 'g'));
