@@ -4,7 +4,7 @@ import { get } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { marked, type Tokens } from 'marked';
 import WebSocket from 'ws';
 import { Db } from '../src/server/db.ts';
@@ -906,6 +906,32 @@ describe('files, public links, import and export', () => {
     assert.deepEqual(second.map((n: any) => n.title).sort(), tree.map((n: any) => n.title).sort());
     const home2 = (await w.owner.get(`/pages/${second.find((n: any) => n.title === 'Home').id}`)).data.body;
     assert.match(home2, new RegExp(`\\(/p/${second.find((n: any) => n.title === 'Setup Guide').id}\\).*!\\[pic\\]\\(/files/`));
+  });
+  it('gives pages file names that Windows allows', async () => {
+    const space = (await w.owner.post('/spaces', { name: 'Windows' })).data.id;
+    const long = 'x'.repeat(119);
+    const names: Record<string, string> = {
+      Con: 'Con_', 'nul.2026': 'nul_.2026', 'AUX .old': 'AUX_.old', LPT9: 'LPT9_', 'com¹': 'com¹_', // Kept by Windows for devices, with any ending
+      Con_: 'Con_ 2', CON: 'CON_ 3', // Already taken
+      Console: 'Console', COM10: 'COM10', 'My con': 'My con', 'Null.': 'Null',
+      [`${long} y`]: long, [`${long}.y`]: `${long} 2`, [`${long}😀`]: `${long} 3`, // Cut after 120 characters
+    };
+    const ids: Record<string, string> = {};
+    for (const title of Object.keys(names)) ids[title] = await w.page(w.owner, { space, title, body: 'x' });
+    await w.page(w.owner, { space, title: 'Inside', parent: ids.Con, body: `[up](/p/${ids.Con}) [side](/p/${ids['nul.2026']}) [emoji](/p/${ids[`${long}😀`]})` });
+    const r = await w.owner.raw(`/api/spaces/${space}/export`);
+    const out = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    assert.deepEqual(Object.keys(out).sort(), [...Object.values(names), 'Con_/Inside'].map((n) => `${n}.md`).sort());
+    for (const [title, name] of Object.entries(names)) assert.match(strFromU8(out[`${name}.md`]!), new RegExp(`^---\\ntitle: ${JSON.stringify(title).replace(/[.]/g, '\\.')}\\n`));
+    assert.match(strFromU8(out['Con_/Inside.md']!), /\[up\]\(\.\.\/Con_\.md\) \[side\]\(\.\.\/nul_\.2026\.md\) \[emoji\]\(\.\.\/x{119}%203\.md\)/);
+
+    const again = (await w.owner.post('/spaces', { name: 'Windows again' })).data.id;
+    await w.owner.raw(`/api/spaces/${again}/import`, { method: 'POST', body: zipSync(out) as Uint8Array<ArrayBuffer> });
+    const tree = (await w.owner.get(`/spaces/${again}/tree`)).data;
+    assert.deepEqual(tree.map((n: any) => n.title).sort(), [...Object.keys(names), 'Inside'].sort());
+    const at = (t: string) => tree.find((n: any) => n.title === t);
+    assert.equal(at('Inside').parent, at('Con').id);
+    assert.equal((await w.owner.get(`/pages/${at('Inside').id}`)).data.body.trim(), `[up](/p/${at('Con').id}) [side](/p/${at('nul.2026').id}) [emoji](/p/${at(`${long}😀`).id})`);
   });
   it('reads tags on one line and in a list', async () => {
     const space = (await w.owner.post('/spaces', { name: 'Tags' })).data.id;

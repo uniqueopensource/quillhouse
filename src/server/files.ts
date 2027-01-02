@@ -13,7 +13,10 @@ const TYPES: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', svg: 'image/svg+xml',
   mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', pdf: 'application/pdf',
 };
-const cleanName = (n: string) => n.normalize('NFC').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '-').replace(/\.{2,}/g, '.').replace(/^[-.\s]+|[.\s]+$/g, '').slice(0, 120) || 'file';
+// The cut at 120 comes before the end is trimmed, and never leaves half an emoji behind.
+const cleanName = (n: string) => n.normalize('NFC').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '-').replace(/\.{2,}/g, '.').replace(/^[-.\s]+/, '').slice(0, 120).replace(/[\ud800-\udbff]$/, '').replace(/[.\s]+$/, '') || 'file';
+/** Windows keeps these names for devices, whatever follows the dot. A page called "Con" becomes "Con_". */
+const pageName = (title: string) => cleanName(title).replace(/^(con|prn|aux|nul|(?:com|lpt)[1-9¹²³])\s*(?=\.|$)/i, '$1_');
 
 /** Reads a Range header, which players send to jump to a point. Null means the whole file: no header, or one that asks for several parts or that we cannot read. */
 export function byteRange(header: string | undefined, size: number): { start: number; end: number } | 'outside' | null {
@@ -118,8 +121,8 @@ export async function* exportSpace(db: Db, files: Files, spaceId: string, can?: 
   const place = (parent: string | null, dir: string) => {
     const used = new Set<string>();
     for (const p of kids.get(parent) ?? []) {
-      let name = cleanName(p.title);
-      for (let i = 2; used.has(name.toLowerCase()); i++) name = `${cleanName(p.title)} ${i}`;
+      let name = pageName(p.title);
+      for (let i = 2; used.has(name.toLowerCase()); i++) name = `${pageName(p.title)} ${i}`;
       used.add(name.toLowerCase());
       where.set(p.id, `${dir}${name}.md`);
       place(p.id, `${dir}${name}/`);
