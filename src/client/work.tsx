@@ -54,7 +54,7 @@ function ReadersDialog({ page, r }: { page: Page; r: Readers }) {
     <Dialog title={t('Who has read it')}>
       <p class="quiet">{t('Asked {0}.', ago(r.at))}{r.note && ` “${r.note}”`}</p>
       <div class="rows">{r.people.map((p) => <div class="row" key={p.id}><Avatar who={p} size={28} /><span class="grow"><strong>{p.name}</strong></span><small title={p.at ? exact(p.at) : ''}>{p.at ? ago(p.at) : t('Not yet')}</small></div>)}</div>
-      <div class="actions"><button type="button" class="plain bad" onClick={() => void stop()}>{t('Stop asking')}</button><button type="button" onClick={() => askToRead(page)}>{t('Ask again')}</button></div>
+      <div class="actions"><a class="button" href={`/api/pages/${page.id}/ask/csv`} download>{t('Save as a CSV file')}</a><button type="button" class="plain bad" onClick={() => void stop()}>{t('Stop asking')}</button><button type="button" onClick={() => askToRead(page)}>{t('Ask again')}</button></div>
     </Dialog>
   );
 }

@@ -1057,6 +1057,16 @@ export function createApp(db: Db, opts: Options) {
   on('GET', '/api/list', (c) => { const q = c.url.searchParams; return work.pagesFor(c.actor, { under: q.get('under') ?? undefined, space: q.get('space') ?? undefined, tag: q.get('tag') ?? undefined, sort: q.get('sort') ?? undefined, limit: Number(q.get('limit')) || undefined }); });
   on('GET', '/api/spaces/:id/insights', (c) => work.insights(c.actor, c.p[0]!));
   on('GET', '/api/pages/:id/ask', (c) => work.readers(c.actor, c.p[0]!));
+  on('GET', '/api/pages/:id/ask/csv', (c) => {
+    const readers = work.readers(c.actor, c.p[0]!);
+    if (!readers) throw notFound('That request');
+    // Quoting protects CSV structure, but not spreadsheet formulas. Prefix
+    // formula starters (even behind whitespace/control marks) as text.
+    const cell = (v: string) => `"${(/^[\s\p{Cc}\p{Cf}]*[=+\-@]/u.test(v) || /^[\t\r\n]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+    const rows = readers.people.map((p) => [p.name, p.at === null ? 'Pending' : 'Confirmed', p.at === null ? '' : new Date(p.at).toISOString()].map(cell).join(','));
+    c.res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="readers.csv"' });
+    c.res.end('\ufeffName,State,Time\r\n' + rows.map((row) => row + '\r\n').join(''));
+  });
   on('PUT', '/api/pages/:id/ask', async (c) => { const b = await json(c); work.ask(c.actor, c.p[0]!, b.off === true ? null : b, c.ip); return { ok: true }; });
   on('POST', '/api/pages/:id/confirm', (c) => { work.confirm(c.actor, c.p[0]!); return { ok: true }; });
   on('POST', '/api/pages/:id/suggest', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the new text of the page.'); return { id: pages.suggest(c.actor, { page: c.p[0]!, body: b.body, note: text(b.note, 500) }) }; });
