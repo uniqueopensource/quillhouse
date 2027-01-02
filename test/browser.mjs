@@ -1233,6 +1233,13 @@ try {
     await olga.getByRole('dialog').getByRole('button', { name: 'Ask', exact: true }).click();
     await olga.getByText(/have confirmed that they read this/).waitFor();
     await shot(olga, 'page-asked');
+    await olga.getByRole('button', { name: /have confirmed that they read this/ }).click();
+    const [csv] = await Promise.all([olga.waitForEvent('download'), olga.getByRole('dialog').getByRole('link', { name: 'Save as a CSV file' }).click()]);
+    assert.equal(csv.suggestedFilename(), 'readers.csv');
+    const saved = readFileSync(await csv.path(), 'utf8');
+    assert.ok(saved.startsWith('\ufeffName,State,Time\r\n'));
+    assert.ok(saved.includes('"Mia Tanaka","Pending",""\r\n'));
+    await olga.keyboard.press('Escape');
     await olga.getByRole('button', { name: 'More', exact: true }).click();
     await olga.getByRole('menuitem', { name: 'Suggest an edit' }).click();
     await olga.getByRole('dialog').getByLabel('Text').fill('A better text');

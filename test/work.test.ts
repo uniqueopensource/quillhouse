@@ -294,6 +294,45 @@ describe('pages people are asked to read', () => {
   });
 });
 
+describe('reader list CSV export', () => {
+  it('saves only the current reader list as a safe CSV for editors', async (t) => {
+    const w = await wiki({ nearby: () => [] });
+    t.after(w.stop);
+    const sam = await w.invite('Sam'), mia = await w.invite('Mia');
+    const sheet = await w.page(w.owner, { title: 'Rules to export' });
+    const path = `/api/pages/${sheet}/ask/csv`;
+    assert.equal((await w.owner.raw(path)).status, 404, 'no request to save');
+    const dangerous = ['=1+1', '+1', '-1', '@SUM(1)', '  =1', '\t+1', '\r-1', '\u0001@SUM(1)', '\ufeff=1', '\tplain', 'Comma, quote " and\nline'];
+    const people: Who[] = [];
+    for (let i = 0; i < dangerous.length; i++) people.push(await w.invite(`CSV${i}`, 'member', `csv${i}@example.com`));
+    for (let i = 0; i < people.length; i++) w.db.run('UPDATE users SET name = ? WHERE id = ?', dangerous[i], await w.id(people[i]!));
+    await w.owner.put(`/pages/${sheet}/ask`, { people: [await w.id(sam), await w.id(mia), ...await Promise.all(people.map(w.id))] });
+    await sam.post(`/pages/${sheet}/confirm`);
+    const list = (await w.owner.get(`/pages/${sheet}/ask`)).data;
+    const response = await w.owner.raw(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'text/csv; charset=utf-8');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('content-disposition'), 'attachment; filename="readers.csv"');
+    const csv = await response.text();
+    assert.ok(csv.startsWith('Name,State,Time\r\n')); // Response.text removes UTF-8 BOM.
+    assert.ok(csv.includes(`"Sam","Confirmed","${new Date(list.people.find((p: any) => p.name === 'Sam').at).toISOString()}"\r\n`));
+    assert.ok(csv.includes('"Mia","Pending",""\r\n'));
+    for (const name of dangerous.slice(0, -1)) assert.ok(csv.includes(`"'${name.replace(/"/g, '""')}","Pending",""\r\n`), JSON.stringify(name));
+    assert.ok(csv.includes('"Comma, quote "" and\nline","Pending",""\r\n'));
+    assert.ok(!csv.includes('Olga Owner'));
+    assert.equal((await w.nobody.raw(path)).status, 401);
+    await w.owner.put(`/pages/${sheet}/limits`, { closed: 1, people: [] });
+    assert.equal((await sam.get(`/pages/${sheet}/ask`)).status, 403);
+    const denied = await sam.raw(path);
+    assert.equal(denied.status, 403);
+    assert.ok(!denied.headers.has('content-disposition'));
+    await w.owner.put(`/pages/${sheet}/limits`, { closed: 2, people: [] });
+    assert.equal((await mia.raw(path)).status, 404);
+  });
+
+});
+
 describe('what the wiki could do better', () => {
   it('shows what is read, what is forgotten, and what nobody found', async (t) => {
     const w = await wiki();
