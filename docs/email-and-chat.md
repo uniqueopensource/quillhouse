@@ -40,7 +40,16 @@ Choose **Your own program** to get JSON like this:
 
 Events are `page.created`, `page.changed`, `page.comment`, `page.suggestion` and `page.due`. If your program does not answer with a 2xx code, Wikeep tries again five more times, waiting longer each time.
 
-Check that a message is real before you trust it. The secret is shown once, when you add the webhook:
+Check that a message is real before you trust it. Each one has two headers:
+
+- `x-wikeep-time`: when it was sent, in seconds since 1970
+- `x-wikeep-signature`: `sha256=` and the HMAC-SHA256 of `<time>.<body>`, made with the secret
+
+The secret is shown once, when you add the webhook. Both examples refuse a message more than five minutes old, so that an old one cannot be sent to you again later, and compare the signatures in constant time.
+
+Use the body exactly as it arrived, before any JSON parsing. Parsing and writing it again can change spaces, key order or how characters are escaped, and then the signature no longer matches.
+
+In Node.js:
 
 ```js
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -53,3 +62,22 @@ function isReal(headers, rawBody, secret) {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 ```
+
+In Python:
+
+```python
+import hashlib, hmac, time
+
+def is_real(headers, raw_body: bytes, secret: str) -> bool:
+    sent = headers.get("x-wikeep-time", "")
+    try:
+        if abs(time.time() - int(sent)) > 300:
+            return False
+    except ValueError:
+        return False
+    want = "sha256=" + hmac.new(secret.encode(), sent.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    given = headers.get("x-wikeep-signature", "")
+    return hmac.compare_digest(given.encode(), want.encode())
+```
+
+`raw_body` is `request.get_data()` in Flask and `await request.body()` in FastAPI.
