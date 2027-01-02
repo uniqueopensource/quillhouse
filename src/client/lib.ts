@@ -134,7 +134,7 @@ export async function loadPlugins(me: { plugins?: { id: string; hash: string; cs
     if (p.css) addSheet(`/plugins/${p.id}/style.css?v=${p.hash}`);
     try {
       const m = await import(/* @vite-ignore */ `/plugins/${p.id}/client.js?v=${p.hash}`);
-      m.default({ block: (name: string, b: Block) => blocks.set(name, b), action: (a: (typeof actions)[number]) => actions.push(a), toast: (text: string) => toast(text), get language() { return language; } });
+      m.default({ block: (name: string, b: Block) => blocks.set(name, b), action: (a: (typeof actions)[number]) => actions.push(a), toast: (text: string) => toast(text), t, get language() { return language; } });
       any = true;
     } catch (e) { console.error(`The plugin "${p.id}" did not start`, e); }
   }

@@ -742,6 +742,43 @@ try {
     ]);
     assert.deepEqual(aligned, ['1,234', '1.234,56', '100', '99,50', '1,234.56']);
   });
+  await step('filters CSV tables independently and prints every row', async () => {
+    const rows = ['Northwind,Paris,20', 'Acme,"North, West",3', ...Array.from({ length: 8 }, (_, i) => `Shop ${i},Oslo,${i + 4}`)];
+    const csv = (n) => ['```csv', 'Name,City,Cost', ...rows.slice(0, n), '', '```'].join('\n');
+    const id = await make('Shop costs', [csv(9), csv(10), csv(10)].join('\n\n'));
+    const page = await olga.context().newPage();
+    await page.goto(`${base}/p/${id}`);
+    const tables = page.locator('.plugin-block');
+    const table = tables.nth(1);
+    const search = table.getByRole('searchbox', { name: 'Filter rows' });
+    const visible = table.locator('tbody tr:visible');
+    const status = table.getByRole('status');
+    const cost = table.getByRole('button', { name: 'Cost' });
+    assert.equal(await status.textContent(), 'Matching rows: 10');
+    await search.fill('oRtH');
+    assert.equal(await tables.first().getByRole('searchbox').count(), 0);
+    assert.equal(await status.textContent(), 'Matching rows: 2');
+    await cost.click();
+    assert.deepEqual(await visible.locator('td:first-child').allTextContents(), ['Acme', 'Northwind']);
+    await cost.click();
+    assert.deepEqual(await visible.locator('td:first-child').allTextContents(), ['Northwind', 'Acme']);
+    await tables.nth(2).getByRole('searchbox').fill('Oslo');
+    assert.equal(await tables.nth(2).locator('tbody tr:visible').count(), 8);
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await visible.count(), 10);
+    assert.equal(await search.isVisible(), false);
+    await page.emulateMedia({ media: 'screen' });
+    assert.equal(await visible.count(), 2);
+    await search.fill('missing');
+    assert.equal(await visible.count(), 0);
+    assert.equal(await status.textContent(), 'Matching rows: 0');
+    await search.clear();
+    assert.equal(await visible.count(), 10);
+    assert.equal(await status.textContent(), 'Matching rows: 10');
+    assert.equal(await visible.first().locator('td').first().textContent(), 'Northwind');
+    assert.equal(await tables.nth(2).locator('tbody tr:visible').count(), 8);
+    await page.close();
+  });
   await step('asks about ambiguous thousands in charts and keeps separate values', async () => {
     const labels = await olga.evaluate(async () => {
       let draw;

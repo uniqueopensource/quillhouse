@@ -1,0 +1,4 @@
+.csv-filter { display: flex; align-items: center; flex-wrap: wrap; gap: .5em; margin-bottom: .5em; }
+.csv-filter input { max-width: 20em; }
+.csv-filter output { color: var(--dim); font-size: .9em; }
+@media screen { .csv-filtered { display: none; } }
