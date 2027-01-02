@@ -246,7 +246,7 @@ claude mcp add --transport http wiki https://wiki.example.com/mcp --header "Auth
 
 | Key | What the AI can do |
 | --- | --- |
-| Read | Search and read pages |
+| Read | Search and read pages and their comments |
 | Suggest | Also propose edits and new pages. A person accepts or declines each one |
 | Write | Also change pages directly. History marks each edit as made using AI |
 
