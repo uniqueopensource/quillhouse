@@ -292,6 +292,23 @@ try {
     await olga.getByRole('button', { name: 'Accept' }).click();
     await olga.locator('.prose', { hasText: 'All tests pass on the release branch' }).waitFor();
   });
+  await step('tells someone why their suggestion was declined', async () => {
+    const id = url.split('/')[2];
+    const sent = await (await mia.request.post(`${base}/api/pages/${id}/suggest`, { headers: { origin: base }, data: { body: 'Ship on Fridays' } })).json();
+    assert.ok(sent.id, JSON.stringify(sent));
+    await olga.locator('.suggestion').getByRole('button', { name: 'Decline' }).click();
+    const ask = olga.getByRole('dialog', { name: 'Decline this suggestion?' });
+    await ask.getByLabel('Reason').fill('Nobody is here on Saturday');
+    await shot(olga, 'decline');
+    await ask.getByRole('button', { name: 'Decline' }).click();
+    await ask.waitFor({ state: 'detached' });
+    await olga.getByText('All reviewed.').waitFor();
+    const reader = await mia.context().newPage();
+    await reader.goto(`${base}/notices`);
+    await reader.locator('.row', { hasText: 'declined your suggestion' }).getByText('Nobody is here on Saturday').waitFor();
+    await shot(reader, 'notice-declined');
+    await reader.close();
+  });
   await step('ticks a task without opening the editor', async () => {
     await olga.locator('.prose li.task input').first().check();
     await wait(() => olga.evaluate((id) => fetch(`/api/pages/${id}`).then((r) => r.json()).then((p) => p.body.includes('- [x] All tests pass')), url.split('/')[2]), 'tick stored');

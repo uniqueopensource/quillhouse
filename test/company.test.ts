@@ -271,6 +271,17 @@ describe('email', () => {
     assert.match(mine[0]!.text, /mentioned you on[\s\S]*Picnic[\s\S]*|Picnic/);
     assert.ok(!mine[0]!.text.includes('Layoffs'));
   });
+  it('emails why a suggestion was declined, but not in the subject', async () => {
+    const m = await w.invite('Ivo Idea');
+    const page = await w.page(w.owner, { title: 'Parking', body: 'Level 1' });
+    const id = (await m.post(`/pages/${page}/suggest`, { body: 'Level 2' })).data.id;
+    await w.owner.post(`/suggestions/${id}/decline`, { reason: 'Level 2 is closed' });
+    const n = got.length;
+    await mailNotices(w.db, w.app.pages, new People(w.db), new Mail(w.db), 'https://wiki.example', -1);
+    const [mine] = got.slice(n).filter((g) => g.to === 'ivo@example.com');
+    assert.match(mine!.text, /declined your suggestion for[\s\S]*Parking[\s\S]*Level 2 is closed/);
+    assert.ok(!/^Subject:.*closed/im.test(mine!.text));
+  });
 });
 
 describe('emails with notices that could not be sent', () => {

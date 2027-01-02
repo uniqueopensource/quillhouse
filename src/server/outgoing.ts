@@ -51,6 +51,7 @@ const SAY: Record<string, (who: string, title: string) => string> = {
   mention: (w, t) => `${w} mentioned you on “${t}”`, reply: (w, t) => `${w} replied to you on “${t}”`, comment: (w, t) => `${w} commented on “${t}”`,
   suggestion: (w, t) => `${w} suggested an edit to “${t}”`, changed: (w, t) => `${w} changed “${t}”, which you follow`, due: (_w, t) => `It is time to check that “${t}” is still correct`,
   task: (w, t) => `${w} gave you a task on “${t}”`, taskdue: (_w, t) => `A task for you on “${t}” is due`, read: (w, t) => `${w} asks you to read “${t}”`,
+  accepted: (w, t) => `${w} accepted your suggestion for “${t}”`, declined: (w, t) => `${w} declined your suggestion for “${t}”`,
 };
 
 /** Emails people about notices they have not seen, a few minutes later and all in one message. What could not be sent is tried again five more times. */
@@ -67,10 +68,11 @@ export async function mailNotices(db: Db, pages: Pages, people: People, mail: Ma
     db.run('UPDATE notices SET mailed = 1 WHERE user_id = ? AND read = 0', user_id);
     mail.late.delete(user_id);
     if (!list.length) continue;
-    const lines = list.slice(0, 15).map((n) => (SAY[n.kind] ?? ((_w: string, t: string) => t))(n.who?.name ?? 'Someone', n.title));
+    const say = (n: (typeof list)[number]) => (SAY[n.kind] ?? ((_w: string, t: string) => t))(n.who?.name ?? 'Someone', n.title);
+    const lines = list.slice(0, 15).map((n) => say(n) + (n.note ? `: ${n.note}` : ''));
     if (list.length > 15) lines.push(`And ${list.length - 15} more.`);
     try {
-      await mail.send(user.email, lines[0]!, lines, { text: list.length === 1 ? 'Open the page' : 'See them all', url: list.length === 1 ? `${base}/p/${list[0].page}` : `${base}/notices` }, 'You can turn these emails off in Settings.');
+      await mail.send(user.email, say(list[0]!), lines, { text: list.length === 1 ? 'Open the page' : 'See them all', url: list.length === 1 ? `${base}/p/${list[0].page}` : `${base}/notices` }, 'You can turn these emails off in Settings.');
     } catch (e) {
       const { message, refused, mayArrive } = e as Error & { refused: boolean; mayArrive: boolean };
       const tries = new Map<number, number>();

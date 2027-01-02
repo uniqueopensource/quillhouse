@@ -40,6 +40,8 @@ Bodies and answers are JSON. An error has a plain sentence in `error` and a matc
 | `GET /api/tasks` | Your open tasks. Add `who=all` for everyone's, `done=1` for finished ones |
 | `GET /api/list` | Pages by `tag`, `space` or `under` a page, sorted by `title`, `changed` or `created` |
 | `POST /api/pages/:page/suggest` | Suggest a new text: `{"body": "...", "note": "why"}` |
+| `POST /api/suggestions/:id/accept` | Accept a suggestion. The person who made it gets a notice |
+| `POST /api/suggestions/:id/decline` | Decline a suggestion, with a short reason if you like: `{"reason": "..."}`. The person who made it gets a notice |
 | `GET /api/pages/:page/history` | Its versions, newest first, a hundred at a time. Add `before` with the `id` of the last one you have to go on |
 | `POST /api/pages/:page/files?name=plan.pdf` | Uploads a file. Send the file itself as the body. The answer has its `url` |
 | `GET /api/spaces/:space/export` | The whole space as a zip of Markdown |
