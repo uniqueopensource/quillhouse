@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Bell, BookOpen, ChartNoAxesColumn, ChevronRight, Fi
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type Node, type Person, type Space, KEY, ago, api, attempt, count, go, keep, language, loadMe, loadTree, pagePath, set, signOut, state, t, toast, tx, use, useLoad } from './lib.ts';
 import { LockMark } from './limits.tsx';
+import { SidebarFrame } from './sidebar-frame.tsx';
 import { Avatar, Check, Choice, Dialog, Emoji, Field, Form, Icon, IconButton, Mark, Menu, close, confirmThen, editable, open, px } from './ui.tsx';
 
 const link = (path: string) => ({ href: path, onClick: (e: MouseEvent) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(path); } });
@@ -220,7 +221,7 @@ export function Sidebar() {
   return (
     <>
       {showing && <div class="menu-veil" onClick={() => set({ menu: false })} />}
-      <nav class={`side ${showing ? 'showing' : ''}`} aria-label={t('Pages')}>
+      <SidebarFrame showing={showing}>
         <div class="side-top">
           <a class="brand" {...link('/')}><Mark size={22} light /><span>{me.team}</span></a>
           <button type="button" class="icon-button only-small" aria-label={t('Close menu')} onClick={() => set({ menu: false })}><Icon i={X} /></button>
@@ -240,7 +241,7 @@ export function Sidebar() {
           <a class="me" {...link('/settings')}><Avatar who={me.user} size={28} /><span>{me.user.name}</span></a>
           <IconButton i={LogOut} label={t('Sign out')} onClick={() => void signOut()} />
         </div>
-      </nav>
+      </SidebarFrame>
     </>
   );
 }
