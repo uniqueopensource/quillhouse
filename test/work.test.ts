@@ -345,4 +345,49 @@ describe('what the wiki could do better', () => {
     await w.owner.post(`/suggestions/${g.id}/accept`);
     assert.equal((await sam.get(`/pages/${page}`)).data.body, 'Open from 9 to 5.');
   });
+  it('tells people whether their suggestion was accepted or declined, and why', async (t) => {
+    const w = await wiki();
+    t.after(w.stop);
+    const [sam, kim] = [await w.invite('Sam'), await w.invite('Kim')];
+    const page = await w.page(w.owner, { title: 'Hours', body: 'Open from 8 to 5.' });
+    const suggest = async (who: Who, body: string) => (await who.post(`/pages/${page}/suggest`, { body })).data.id as string;
+    const told = async (who: Who) => (await who.get('/notices')).data.map((n: any) => [n.kind, n.title, n.who?.name, n.note, n.read]);
+    const by = (await w.owner.get('/me')).data.user.name;
+
+    await w.owner.post(`/suggestions/${await suggest(sam, 'Open from 9 to 5.')}/accept`, { reason: 'Only a decline has one' });
+    assert.deepEqual(await told(sam), [['accepted', 'Hours', by, '', false]]);
+    await w.owner.post(`/suggestions/${await suggest(sam, 'Open all night.')}/decline`, { reason: `  We close\n at 5. ${'x'.repeat(400)}` });
+    const [no] = await told(sam);
+    assert.deepEqual([no![0], no![3].length], ['declined', 300]);
+    assert.ok(no![3].startsWith('We close at 5. xxx'), 'kept on one line');
+    await w.owner.post(`/suggestions/${await suggest(sam, 'Closed.')}/decline`);
+    assert.deepEqual((await told(sam))[0], ['declined', 'Hours', by, '', false], 'a reason is not needed');
+    assert.deepEqual(await told(kim), [], 'nobody else hears about it');
+
+    // Deciding on your own suggestion is no news to you.
+    for (const answer of ['accept', 'decline']) await sam.post(`/suggestions/${await suggest(sam, `Mine to ${answer}.`)}/${answer}`);
+    assert.equal((await told(sam)).length, 3);
+
+    // Someone who lost the page since then must not learn what it is called now, or why.
+    const last = await suggest(kim, 'Open from 10 to 5.');
+    await w.owner.patch(`/spaces/${w.team}`, { private: true });
+    await w.owner.post(`/suggestions/${last}/decline`, { reason: 'Secret' });
+    assert.deepEqual(await told(kim), []);
+    assert.equal(w.db.get('SELECT 1 FROM notices WHERE user_id = ?', await w.id(kim)), undefined);
+  });
+  it('says where a new page would have gone when it is declined', async (t) => {
+    const w = await wiki();
+    t.after(w.stop);
+    const sam = await w.invite('Sam');
+    const key = await w.key(sam, 'suggest');
+    const top = await w.page(w.owner, { title: 'Handbook' });
+    const create = async (title: string, parent?: string) => {
+      await fetch(`${w.base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_page', arguments: { space_id: w.team, title, markdown: 'Hi', ...(parent ? { parent_id: parent } : {}) } } }) });
+      return (await w.owner.get('/care')).data.suggestions.find((g: any) => g.title === title).id as string;
+    };
+    await w.owner.post(`/suggestions/${await create('Inside', top)}/decline`, { reason: 'We have one' });
+    await w.owner.post(`/suggestions/${await create('On its own')}/decline`);
+    await w.owner.post(`/suggestions/${await create('Good idea')}/accept`);
+    assert.deepEqual((await sam.get('/notices')).data.map((n: any) => [n.kind, n.title, n.note]), [['accepted', 'Good idea', ''], ['declined', 'Handbook', 'We have one']]);
+  });
 });

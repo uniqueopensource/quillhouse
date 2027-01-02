@@ -852,7 +852,7 @@ export function createApp(db: Db, opts: Options) {
   on('DELETE', '/api/comments/:id', (c) => { pages.changeComment(c.actor, c.p[0]!, null); return { ok: true }; });
   on('GET', '/api/pages/:id/suggestions', (c) => pages.suggestions(c.actor, c.p[0]!));
   on('POST', '/api/pages/:id/suggestions', async (c) => { const b = await json(c); if (typeof b.body !== 'string') throw new Fail(400, 'Send the page text as "body".'); return { id: pages.suggest(c.actor, { page: c.p[0]!, body: b.body, note: b.note }) }; });
-  on('POST', '/api/suggestions/:id/:decision', (c) => { if (c.p[1] !== 'accept' && c.p[1] !== 'decline') throw notFound('That suggestion'); return { page: pages.decide(c.actor, c.p[0]!, c.p[1] === 'accept') }; });
+  on('POST', '/api/suggestions/:id/:decision', async (c) => { if (c.p[1] !== 'accept' && c.p[1] !== 'decline') throw notFound('That suggestion'); const b = await json(c); return { page: pages.decide(c.actor, c.p[0]!, c.p[1] === 'accept', String(b.reason ?? '')) }; });
 
   on('POST', '/api/ask', async (c) => {
     limit(`ask:${c.actor.user.id}`, 60);

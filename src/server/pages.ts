@@ -687,7 +687,7 @@ export class Pages {
       WHERE g.status = 'open' AND ${pageId ? 'g.page_id = ? AND ' : ''}CASE WHEN p.id IS NULL THEN g.page_id IS NULL AND g.space_id IN ${LIST} ELSE p.trashed_at IS NULL AND ${unindexed(can.sql)} END ORDER BY g.created_at DESC LIMIT 100`, ...(pageId ? [pageId] : []), pageId ? json.spaces : json.editSpaces, ...can.args)
       .map((g) => ({ ...g, who: person(g.who) }));
   }
-  decide(actor: Actor, id: string, accept: boolean): string | null {
+  decide(actor: Actor, id: string, accept: boolean, reason = ''): string | null {
     const g = this.db.get<any>("SELECT * FROM suggestions WHERE id = ? AND status = 'open'", id);
     if (!g || !this.access.space(actor.user, g.space_id)) throw notFound('That suggestion');
     const about = g.page_id ?? (g.parent_id && this.db.get('SELECT 1 FROM pages WHERE id = ? AND trashed_at IS NULL AND space_id = ?', g.parent_id, g.space_id) ? g.parent_id : null);
@@ -699,6 +699,10 @@ export class Pages {
     this.db.run('UPDATE suggestions SET status = ?, closed_at = ?, closed_by = ?, page_id = coalesce(page_id, ?) WHERE id = ?', accept ? 'accepted' : 'declined', Date.now(), actor.user.id, page, id);
     this.emit({ type: 'suggestions', space: g.space_id, page: g.page_id });
     if (page) this.emit({ type: 'page', page: page });
+    // A new page that was declined never existed, so the notice is about the page it would have gone inside.
+    const at = page ?? about;
+    const to = at && g.user_id !== actor.user.id && this.db.get<Pick<PageRow, 'space_id' | 'guard' | 'lock'>>('SELECT space_id, guard, lock FROM pages WHERE id = ?', at);
+    if (to && this.canOpen(g.user_id, to)) this.tell(g.user_id, accept ? 'accepted' : 'declined', at, actor.user.id, null, accept ? '' : reason.replace(/\s+/g, ' ').trim().slice(0, 300));
     return page;
   }
 
@@ -780,9 +784,9 @@ export class Pages {
     });
   }
 
-  tell(userId: string, kind: string, pageId: string, actorId: string | null, commentId: string | null = null) {
-    const { changes } = this.db.run(`INSERT INTO notices (user_id, kind, page_id, actor_id, at, comment_id) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(comment_id, user_id) WHERE comment_id IS NOT NULL DO NOTHING`, userId, kind, pageId, actorId, Date.now(), commentId);
+  tell(userId: string, kind: string, pageId: string, actorId: string | null, commentId: string | null = null, note = '') {
+    const { changes } = this.db.run(`INSERT INTO notices (user_id, kind, page_id, actor_id, at, comment_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(comment_id, user_id) WHERE comment_id IS NOT NULL DO NOTHING`, userId, kind, pageId, actorId, Date.now(), commentId, note);
     if (changes) this.emit({ type: 'notices', user: userId });
   }
   unreadNotices(user: User): number {
@@ -814,7 +818,7 @@ export class Pages {
   }
   notices(user: User) {
     const can = this.access.filter(user);
-    return this.db.all<any>(`SELECT n.id, n.kind, n.at, n.read, n.mailed, p.id page, p.title, p.icon, ${PERSON('n', 'actor_id')} who FROM notices n CROSS JOIN pages p ON p.id = n.page_id
+    return this.db.all<any>(`SELECT n.id, n.kind, n.at, n.read, n.mailed, n.note, p.id page, p.title, p.icon, ${PERSON('n', 'actor_id')} who FROM notices n CROSS JOIN pages p ON p.id = n.page_id
       WHERE n.user_id = ? AND p.trashed_at IS NULL AND ${unindexed(can.sql)} ORDER BY n.id DESC LIMIT 50`, user.id, ...can.args).map((n) => ({ ...n, read: !!n.read, who: person(n.who) }));
   }
   /** Tells page owners, once per round, when a page is overdue for a check. */

@@ -291,6 +291,8 @@ export const MIGRATIONS = [
   CREATE TABLE old_titles (title TEXT NOT NULL COLLATE NOCASE, page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY (title, page_id)) WITHOUT ROWID;
   CREATE INDEX old_titles_page ON old_titles (page_id);
   `,
+  // What someone wrote to go with a notice: why they declined a suggestion.
+  `ALTER TABLE notices ADD COLUMN note TEXT NOT NULL DEFAULT '';`,
 ];
 
 /** Which version of the data this program writes. */

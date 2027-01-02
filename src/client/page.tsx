@@ -531,17 +531,31 @@ function Versions({ page }: { page: Page }) {
 }
 export interface Suggestion { id: string; kind: 'edit' | 'new'; page: string | null; title: string; note: string; via: string; at: number; base: string; body: string; space: string; who: Person | null }
 export function SuggestionCard({ g, canEdit, onDone }: { g: Suggestion; canEdit: boolean; onDone: () => void }) {
-  const decide = async (yes: boolean) => {
-    const r = await attempt(() => api<{ page: string | null }>(`/suggestions/${g.id}/${yes ? 'accept' : 'decline'}`, { method: 'POST' }), yes ? t('Accepted') : t('Declined'));
-    if (r) { onDone(); if (g.page) bump(`page:${g.page}`); else if (yes && r.page) go(`/p/${r.page}`); }
+  const mine = use((s) => s.me!.user.id) === g.who?.id;
+  const accept = async () => {
+    const r = await attempt(() => api<{ page: string | null }>(`/suggestions/${g.id}/accept`, { method: 'POST' }), t('Accepted'));
+    if (r) { onDone(); if (g.page) bump(`page:${g.page}`); else if (r.page) go(`/p/${r.page}`); }
   };
+  const decline = async (reason = '') => {
+    await api(`/suggestions/${g.id}/decline`, { body: { reason } });
+    toast(t('Declined'));
+    onDone();
+    if (g.page) bump(`page:${g.page}`);
+  };
+  const askWhy = () => open(
+    <Dialog title={t('Decline this suggestion?')}>
+      <p>{t('{0} gets a notice with what you write here.', g.who?.name ?? t('Someone'))}</p>
+      <Form action={t('Decline')} cancel run={async (d) => { await decline(d.reason); close(); }}>
+        <Field label={t('Reason (you can leave this empty)')} name="reason" maxLength={300} autocomplete="off" />
+      </Form>
+    </Dialog>);
   return (
     <section class="suggestion">
       <p class="who"><Avatar who={g.who} /><strong>{g.who?.name}</strong>{g.via === 'ai' && <span class="ai-tag"><Icon i={Sparkles} size={12} />{t('using AI')}</span>}<time title={exact(g.at)}>{ago(g.at)}</time></p>
       <h3>{g.kind === 'new' ? t('New page: {0}', g.title) : g.title}</h3>
       {g.note && <p>{g.note}</p>}
       <Diff before={g.base} after={g.body} />
-      {canEdit && <div class="actions"><button type="button" class="plain" onClick={() => void decide(false)}>{t('Decline')}</button><button type="button" class="primary" onClick={() => void decide(true)}>{t('Accept')}</button></div>}
+      {canEdit && <div class="actions"><button type="button" class="plain" onClick={() => (mine ? void attempt(() => decline()) : askWhy())}>{t('Decline')}</button><button type="button" class="primary" onClick={() => void accept()}>{t('Accept')}</button></div>}
     </section>
   );
 }
