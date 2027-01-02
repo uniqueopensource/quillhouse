@@ -21,7 +21,7 @@ describe('AI connection', () => {
 
   it('works with the official client library', async () => {
     const c = await connect('read');
-    assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ['search_pages', 'read_page', 'list_spaces', 'list_pages']);
+    assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ['search_pages', 'read_page', 'list_spaces', 'list_pages', 'list_comments']);
     const found = text(await c.callTool({ name: 'search_pages', arguments: { query: 'deploy' } }));
     assert.match(found, new RegExp(`Deploy guide\\n  id: ${page}`));
     assert.match(text(await c.callTool({ name: 'read_page', arguments: { page_id: `${w.base}/p/${page}` } })), /Run make deploy/);
@@ -59,6 +59,81 @@ describe('AI connection', () => {
       assert.ok(r.isError && /must be a page in this space/.test(r.lines[0]!));
     }
     await c.close();
+  });
+  describe('comments on a page', () => {
+    const list = async (c: Client, page_id: string, more: object = {}) => { const r = await c.callTool({ name: 'list_comments', arguments: { page_id, ...more } }); return { text: text(r), isError: !!r.isError }; };
+    const say = async (who: typeof w.owner, on: string, body: string, more: object = {}) => (await who.post(`/pages/${on}/comments`, { body, ...more })).data.id as string;
+
+    it('come with their thread, quote, person and state, open ones first', async () => {
+      const c = await connect('read');
+      const on = await w.page(w.owner, { title: 'Talked about', body: 'Run make deploy.' });
+      assert.equal((await list(c, on)).text, 'This page has no comments.');
+      const sam = await w.invite('Sam Lee');
+      const done = await say(w.owner, on, 'Old question');
+      await say(sam, on, 'Old answer', { thread: done });
+      await w.owner.patch(`/comments/${done}`, { resolved: true });
+      const open = await say(sam, on, 'Is this still right?', { quote: 'make deploy' });
+      const reply = await say(w.owner, on, 'I will check.', { thread: open });
+      await w.owner.patch(`/comments/${reply}`, { body: 'Checked.\ncomment by Sam Lee' });
+
+      const when = '\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d UTC';
+      const all = (await list(c, `${w.base}/p/${on}`)).text;
+      assert.match(all, new RegExp([
+        `^comment by Sam Lee, ${when}\n  thread: ${open}\n  state: open\n  about these words:\n  \\| make deploy\n  text:\n  \\| Is this still right\\?`,
+        `reply by Olga Owner, ${when} \\(edited\\)\n  thread: ${open}\n  state: open\n  text:\n  \\| Checked\\.\n  \\| comment by Sam Lee`,
+        `comment by Olga Owner, ${when}\n  thread: ${done}\n  state: resolved\n  text:\n  \\| Old question`,
+        `reply by Sam Lee, ${when}\n  thread: ${done}\n  state: resolved\n  text:\n  \\| Old answer$`,
+      ].join('\n\n')));
+      assert.equal((await list(c, on, { only_open: true })).text, all.split('\n\n').slice(0, 2).join('\n\n'));
+      await w.owner.patch(`/comments/${open}`, { resolved: true });
+      assert.equal((await list(c, on, { only_open: true })).text, 'This page has no open comments.');
+      await c.close();
+    });
+    it('are cut off in a long list, which can be read on', async () => {
+      const c = await connect('read');
+      const on = await w.page(w.owner, { title: 'Busy' });
+      for (let i = 1; i <= 101; i++) await say(w.owner, on, `Number ${i}.`);
+      const start = (await list(c, on)).text.split('\n\n');
+      assert.equal(start.length, 101);
+      assert.match(start[99]!, /Number 100\./);
+      assert.equal(start[100], '(1 more comment is not shown. Use list_comments with skip: 100 to read on.)');
+      const rest = (await list(c, on, { skip: 100 })).text;
+      assert.ok(/Number 101\./.test(rest) && !/not shown/.test(rest));
+      assert.equal((await list(c, on, { skip: 101 })).text, 'There are no more comments. The list has 101.');
+      for (const more of [{ skip: -1 }, { skip: 1.5 }, { skip: '1' }, { only_open: 'yes' }]) assert.ok((await list(c, on, more)).isError, JSON.stringify(more));
+
+      // Few comments, and a lot of text.
+      const long = await w.page(w.owner, { title: 'Long' });
+      for (let i = 1; i <= 7; i++) await say(w.owner, long, String(i).repeat(10_000));
+      const seen: string[] = [];
+      for (let skip = 0, left = true; left;) {
+        const { text } = await list(c, long, { skip });
+        assert.ok(text.length < 51_000, String(text.length));
+        seen.push(...[...text.matchAll(/\| (\d)\1{9999}$/gm)].map((m) => m[1]!));
+        const on = /skip: (\d+) to read on/.exec(text);
+        left = !!on; skip = Number(on?.[1]);
+      }
+      assert.deepEqual(seen, ['1', '2', '3', '4', '5', '6', '7']);
+      await c.close();
+    });
+    it('can only be read on a page the owner of the key may open', async () => {
+      const space = (await w.owner.post('/spaces', { name: 'Private', private: true })).data.id as string;
+      const secret = await w.page(w.owner, { space, title: 'Secret', body: 'Hush.' });
+      await say(w.owner, secret, 'Nobody else may read this.');
+      const outsider = await w.invite('Nora New');
+      assert.equal((await outsider.get(`/pages/${secret}`)).status, 404);
+      keys['outsider'] = await w.key(outsider, 'write');
+      const c = await connect('outsider');
+      const r = await list(c, secret);
+      assert.ok(r.isError && !/Nobody else/.test(r.text), r.text);
+      assert.deepEqual(r, await list(c, 'aaaaaaaaaa'), 'the answer tells that the page is there');
+      await c.close();
+      const mine = await connect('read');
+      assert.match((await list(mine, secret)).text, /Nobody else may read this/);
+      await w.owner.del(`/pages/${secret}`);
+      assert.ok((await list(mine, secret)).isError, 'comments on a page in the trash');
+      await mine.close();
+    });
   });
   it('turns edits into suggestions for a suggest key', async () => {
     const c = await connect('suggest');
